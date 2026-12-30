@@ -2,9 +2,9 @@
 
 ## About
 
-**PwnPi** is inspired by the original **P4wnP1 A.L.O.A.** concept and feature set, rebuilt from the ground up in **Rust**, **Svelte 5**, and **Buildroot 2026.02.3** for **Raspberry Pi Zero / Zero W** and **Raspberry Pi Zero 2 W**.
+**PwnPi** is inspired by the original **P4wnP1 A.L.O.A.** concept and feature set, rebuilt from scratch in **Rust**, **Svelte 5**, and **Buildroot 2026.02.3** for **Raspberry Pi Zero / Zero W** and **Raspberry Pi Zero 2 W**.
 
-Where the legacy stack relied on heavy Go/gRPC services, older Raspbian/Kali base images, and fragile runtime scripts, PwnPi is designed to be **more refined, much faster, and reliable out of the box**:
+The original P4wnP1 A.L.O.A. became quite fragile over time — Kali Linux no longer supports it or offers the pre-built image on their website, and most remaining forks and repositories have gone vacant and unmaintained. Rather than patching an aging Go/Raspbian stack, I built my own clean-room version in **Rust** and **Svelte** so it is **fast, secure, refined, and works reliably out of the box**:
 
 - **100% Rust backend** (`rust/crates/`): `pwnpi-daemon`, `pwnpi` CLI, `pwnpi-hashpw`, plus `pwnpi-core`, `pwnpi-usb`, `pwnpi-hid`, `pwnpi-net`, and `pwnpi-triggers` — fast boot, low RAM usage, atomic `fsync` config persistence, and native DuckyScript 1.0/2.0/3.0 execution.
 - **Pre-compiled Svelte 5 Web Console** (`web/`): ~45 KB gzipped static bundle served directly by `pwnpi-daemon` — zero Node.js and zero runtime overhead on the Pi.

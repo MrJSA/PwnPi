@@ -107,7 +107,17 @@
           sta_ssid: st.wifi.sta_ssid || '',
         };
       }
-      if (st.bluetooth) bt = { ...bt, ...st.bluetooth };
+      if (st.bluetooth) {
+        bt = {
+          ...bt,
+          enabled: Boolean(st.bluetooth.enabled),
+          name: st.bluetooth.name || 'PwnPi',
+          discoverable: Boolean(st.bluetooth.discoverable),
+          pairable: Boolean(st.bluetooth.pairable),
+          nap_enabled: Boolean(st.bluetooth.nap_enabled),
+          nap_bridge: st.bluetooth.nap_bridge || 'bteth',
+        };
+      }
     } catch (err) {
       if (err.status === 401) handleAuthError();
     }

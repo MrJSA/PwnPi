@@ -6,8 +6,9 @@ use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use pwnpi_core::{
-    ActionKind, AuthStore, BluetoothSettings, MasterTemplate, NetworkInterfaceSettings, PwnPiPaths,
-    TemplateStore, TokenManager, TriggerAction, TriggerEvent, UsbGadgetSettings, WifiSettings,
+    ActionKind, ActionSequence, AuthStore, BluetoothSettings, MasterTemplate,
+    NetworkInterfaceSettings, PwnPiPaths, TemplateStore, TokenManager, TriggerAction, TriggerEvent,
+    UsbGadgetSettings, WifiSettings,
 };
 use pwnpi_hid::HidManager;
 use pwnpi_net::{BluetoothManager, NetworkManager, WifiManager};
@@ -35,6 +36,7 @@ struct AppState {
     net: Mutex<NetworkManager>,
     hid: HidManager,
     triggers: TriggerEngine,
+    sequences: Mutex<Vec<ActionSequence>>,
     gpio_pins: Mutex<Vec<u32>>,
     https: Mutex<HttpsManager>,
 }
@@ -528,6 +530,7 @@ fn snapshot_current(st: &AppState, name: String) -> MasterTemplate {
     let bluetooth = st.bt.lock().expect("bt").settings().clone();
     let networks = st.net.lock().expect("net").list();
     let triggers = st.triggers.list_rules();
+    let sequences = st.sequences.lock().expect("sequences").clone();
     MasterTemplate {
         name,
         usb,
@@ -535,6 +538,7 @@ fn snapshot_current(st: &AppState, name: String) -> MasterTemplate {
         bluetooth,
         networks,
         triggers,
+        sequences,
     }
 }
 
@@ -549,6 +553,7 @@ fn apply_template(st: &AppState, tpl: &MasterTemplate) -> Result<()> {
     let _ = st.wifi.lock().expect("wifi").deploy(tpl.wifi.clone());
     let _ = st.bt.lock().expect("bt").deploy(tpl.bluetooth.clone());
     st.triggers.set_rules(tpl.triggers.clone());
+    *st.sequences.lock().expect("sequences") = tpl.sequences.clone();
     Ok(())
 }
 
@@ -687,6 +692,121 @@ async fn test_trigger_event(
     (StatusCode::OK, Json(json!({ "ok": true, "actions_triggered": count })))
 }
 
+async fn list_sequences(State(st): State<Arc<AppState>>, headers: HeaderMap) -> impl IntoResponse {
+    if let Err(c) = require_auth(&st, &headers) {
+        return (c, Json(json!({ "error": "unauthorized" })));
+    }
+    let list = st.sequences.lock().expect("sequences").clone();
+    (StatusCode::OK, Json(json!(list)))
+}
+
+async fn set_sequences(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(seqs): Json<Vec<ActionSequence>>,
+) -> impl IntoResponse {
+    if let Err(c) = require_auth(&st, &headers) {
+        return (c, Json(json!({ "error": "unauthorized" })));
+    }
+    *st.sequences.lock().expect("sequences") = seqs;
+    persist_startup(&st);
+    (StatusCode::OK, Json(json!({ "ok": true })))
+}
+
+async fn run_sequence_handler(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    AxumPath(id): AxumPath<String>,
+) -> impl IntoResponse {
+    if let Err(c) = require_auth(&st, &headers) {
+        return (c, Json(json!({ "error": "unauthorized" })));
+    }
+    let found = st
+        .sequences
+        .lock()
+        .expect("sequences")
+        .iter()
+        .find(|s| s.id == id)
+        .cloned();
+    match found {
+        Some(seq) => {
+            let step_count = seq.steps.iter().filter(|s| s.enabled).count();
+            spawn_sequence(Arc::clone(&st), seq);
+            (
+                StatusCode::OK,
+                Json(json!({ "ok": true, "steps": step_count })),
+            )
+        }
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": format!("sequence '{id}' not found") })),
+        ),
+    }
+}
+
+fn spawn_sequence(st: Arc<AppState>, seq: ActionSequence) {
+    tokio::spawn(async move {
+        info!("starting action sequence '{}' ({} steps)", seq.name, seq.steps.len());
+        for (idx, step) in seq.steps.into_iter().enumerate() {
+            if !step.enabled {
+                continue;
+            }
+            if step.delay_before_ms > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(step.delay_before_ms)).await;
+            }
+            info!("sequence '{}' step {}: {:?}", seq.name, idx + 1, step.action);
+            match step.action {
+                ActionKind::RunDuckyScript { script, layout } => {
+                    let body = if let Ok(p) = safe_payload_path(&st.paths.scripts_dir, &script) {
+                        if p.is_file() {
+                            fs::read_to_string(&p).unwrap_or_else(|_| script.clone())
+                        } else {
+                            script.clone()
+                        }
+                    } else {
+                        script.clone()
+                    };
+                    led_blink_bg(1);
+                    match st.hid.start_ducky_script(
+                        format!("{}:step{}", seq.name, idx + 1),
+                        body,
+                        layout,
+                    ) {
+                        Ok(job) => {
+                            // Wait for this DuckyScript job to finish before starting the next step
+                            while st.hid.list_jobs().iter().any(|j| j.id == job.id) {
+                                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                            }
+                        }
+                        Err(e) => warn!("sequence '{}' step {} DuckyScript failed: {e:#}", seq.name, idx + 1),
+                    }
+                }
+                ActionKind::RunShellScript { command } => {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        Command::new("/bin/sh").args(["-c", &command]).status()
+                    })
+                    .await;
+                }
+                ActionKind::DeployTemplate { name } => {
+                    if let Ok(tpl) = st.templates.load(&name) {
+                        let _ = apply_template(&st, &tpl);
+                    }
+                }
+                ActionKind::LedBlink { count } => {
+                    led_blink_bg(count.clamp(1, 20));
+                }
+                ActionKind::LogMessage { message } => {
+                    info!("sequence '{}' log: {message}", seq.name);
+                }
+                ActionKind::RunSequence { .. } => {
+                    warn!("nested RunSequence ignored inside sequence '{}'", seq.name);
+                }
+            }
+        }
+        info!("finished action sequence '{}'", seq.name);
+    });
+}
+
 fn execute_trigger_actions(st: Arc<AppState>, actions: Vec<ActionKind>) {
     for action in actions {
         match action {
@@ -713,6 +833,20 @@ fn execute_trigger_actions(st: Arc<AppState>, actions: Vec<ActionKind>) {
                 }
                 Err(e) => warn!("trigger DeployTemplate '{name}' not found: {e:#}"),
             },
+            ActionKind::RunSequence { id } => {
+                let found = st
+                    .sequences
+                    .lock()
+                    .expect("sequences")
+                    .iter()
+                    .find(|s| s.id == id)
+                    .cloned();
+                if let Some(seq) = found {
+                    spawn_sequence(Arc::clone(&st), seq);
+                } else {
+                    warn!("trigger RunSequence '{id}' not found");
+                }
+            }
             ActionKind::LedBlink { count } => {
                 led_blink_bg(count.clamp(1, 20));
             }
@@ -1647,6 +1781,7 @@ async fn main() -> Result<()> {
         net: Mutex::new(net),
         hid,
         triggers,
+        sequences: Mutex::new(startup.sequences.clone()),
         gpio_pins: Mutex::new(Vec::new()),
         https: Mutex::new(https),
     });
@@ -1773,6 +1908,8 @@ async fn main() -> Result<()> {
         )
         .route("/api/v1/triggers", get(list_triggers).post(set_triggers))
         .route("/api/v1/triggers/test", post(test_trigger_event))
+        .route("/api/v1/sequences", get(list_sequences).post(set_sequences))
+        .route("/api/v1/sequences/:id/run", post(run_sequence_handler))
         .route("/api/v1/ums", get(list_ums))
         .route("/api/v1/ums/:name", delete(delete_ums_image))
         .route("/api/v1/ums/create", post(create_ums_image))

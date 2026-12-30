@@ -262,8 +262,30 @@ pub enum ActionKind {
     RunDuckyScript { script: String, layout: String },
     RunShellScript { command: String },
     DeployTemplate { name: String },
+    RunSequence { id: String },
     LedBlink { count: u32 },
     LogMessage { message: String },
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SequenceStep {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub delay_before_ms: u64,
+    pub action: ActionKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActionSequence {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub steps: Vec<SequenceStep>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -285,6 +307,7 @@ pub struct MasterTemplate {
     pub bluetooth: BluetoothSettings,
     pub networks: Vec<NetworkInterfaceSettings>,
     pub triggers: Vec<TriggerAction>,
+    pub sequences: Vec<ActionSequence>,
 }
 
 impl Default for MasterTemplate {
@@ -300,6 +323,7 @@ impl Default for MasterTemplate {
                 NetworkInterfaceSettings::default_bt(),
             ],
             triggers: Vec::new(),
+            sequences: Vec::new(),
         }
     }
 }

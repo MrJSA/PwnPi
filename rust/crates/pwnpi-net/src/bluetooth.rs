@@ -11,6 +11,7 @@ pub struct BluetoothStatus {
     pub discoverable: bool,
     pub pairable: bool,
     pub nap_enabled: bool,
+    pub nap_bridge: String,
 }
 
 pub struct BluetoothManager {
@@ -33,6 +34,7 @@ impl BluetoothManager {
             discoverable: self.settings.discoverable,
             pairable: self.settings.pairable,
             nap_enabled: self.settings.nap_enabled,
+            nap_bridge: self.settings.nap_bridge.clone(),
         }
     }
 

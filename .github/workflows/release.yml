@@ -22,10 +22,15 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-build
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build Firmware (${{ matrix.board }})
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:

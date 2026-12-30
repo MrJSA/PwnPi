@@ -268,3 +268,12 @@ ssh root@172.16.0.1 "chmod 0755 /tmp/pwnpi-daemon.new && mv /tmp/pwnpi-daemon.ne
 - **Mass Storage + USB Ethernet endpoint limit:** The Pi Zero W `dwc2` controller has **7 endpoints**. Disable **CDC ECM** when enabling **Mass Storage** on Windows (`RNDIS + Keyboard + Mouse + UMS = 6 / 7`).
 - **Inspecting logs:** Over SSH, check `/var/log/pwnpi.log`, `/data/firstboot.log`, and `dmesg`.
 - **Resetting first-boot credentials:** Delete `/data/var/lib/pwnpi/firstboot.done` and `/etc/pwnpi/auth.json`, then `reboot`.
+
+---
+
+## Roadmap (Planned Ideas)
+
+- **Live Log Viewer** in the **System** tab to inspect `/var/log/pwnpi.log` directly in the browser without SSH.
+- **Config Backup / Restore** to export and import `/data/db` and `/data/payloads` as a single archive from the Web Console.
+- **Optional HTTPS (self-signed TLS)** for encrypted Web Console access over WiFi.
+- **Raspberry Pi Zero 2 W target** (`pwnpi_rpi02w_defconfig`) alongside Raspberry Pi Zero / Zero W.

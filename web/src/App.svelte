@@ -5,6 +5,7 @@
   import TemplatesTab from './components/TemplatesTab.svelte';
   import TriggersTab from './components/TriggersTab.svelte';
   import NetworkTab from './components/NetworkTab.svelte';
+  import SystemTab from './components/SystemTab.svelte';
 
   const VALID_TABS = ['dashboard', 'usb', 'hid', 'templates', 'triggers', 'wifi', 'bluetooth', 'network', 'system'];
   const VALID_OS = ['Windows', 'MacOS', 'Linux', 'ChromeOS'];
@@ -71,10 +72,6 @@
     enabled: false, name: 'PwnPi', pin: '', discoverable: false,
     pairable: false, nap_enabled: false, nap_bridge: 'bteth',
   });
-  let gpioInput = $state('');
-  let curPw = $state('');
-  let newPw = $state('');
-  let confirmPw = $state('');
 
   function fmtStorage(bytes) {
     if (!bytes) return '0 B';
@@ -101,7 +98,6 @@
       if (st.usb?.settings) usb = { ...usb, ...st.usb.settings };
       if (st.wifi) wifi = { ...wifi, mode: st.wifi.active_mode, country: st.wifi.country, ssid: st.wifi.ssid, channel: st.wifi.channel };
       if (st.bluetooth) bt = { ...bt, ...st.bluetooth };
-      if (Array.isArray(st.gpio_pins)) gpioInput = st.gpio_pins.join(', ');
     } catch (err) {
       if (err.status === 401) handleAuthError();
     }
@@ -157,53 +153,6 @@
       await api('/api/v1/bluetooth', { method: 'POST', body: JSON.stringify(bt) });
       showToast('Bluetooth updated');
       await refresh();
-    } catch (err) { showToast('Error: ' + err.message); }
-  }
-
-  async function sysAction(path, label) {
-    if (!confirm(`${label} PwnPi?`)) return;
-    try {
-      await api(path, { method: 'POST' });
-      showToast(`${label}...`);
-    } catch (err) { showToast('Error: ' + err.message); }
-  }
-
-  async function setLed(mode, count = 3) {
-    try {
-      await api('/api/v1/system/led', { method: 'POST', body: JSON.stringify({ mode, count }) });
-      showToast(`Onboard LED set to ${mode}`);
-      await refresh();
-    } catch (err) { showToast('Error: ' + err.message); }
-  }
-
-  async function saveGpio(e) {
-    e.preventDefault();
-    const pins = gpioInput
-      .split(/[,\s]+/)
-      .map((s) => parseInt(s, 10))
-      .filter((n) => !Number.isNaN(n) && n >= 2 && n <= 27);
-    try {
-      await api('/api/v1/system/gpio', { method: 'POST', body: JSON.stringify({ pins }) });
-      showToast(pins.length ? `Watching GPIO pins: ${pins.join(', ')}` : 'GPIO watcher cleared');
-      await refresh();
-    } catch (err) { showToast('Error: ' + err.message); }
-  }
-
-  async function changePassword(e) {
-    e.preventDefault();
-    if (newPw !== confirmPw) {
-      showToast('Error: new passwords do not match');
-      return;
-    }
-    try {
-      await api('/api/v1/system/password', {
-        method: 'POST',
-        body: JSON.stringify({ current_password: curPw, new_password: newPw }),
-      });
-      curPw = '';
-      newPw = '';
-      confirmPw = '';
-      showToast('Web Console password updated');
     } catch (err) { showToast('Error: ' + err.message); }
   }
 </script>
@@ -325,59 +274,7 @@
       {:else if tab === 'network'}
         <NetworkTab {status} onDeployed={refresh} onToast={showToast} />
       {:else if tab === 'system'}
-        <h2>System</h2>
-
-        <div class="card">
-          <div class="row between" style="margin-bottom:.6rem">
-            <h3 style="margin:0">Onboard ACT LED</h3>
-            {#if status?.led?.available}
-              <span class="muted mono" style="font-size:.82rem">
-                {status.led.name} · trigger: {status.led.trigger}
-              </span>
-            {/if}
-          </div>
-          <div class="row" style="gap:.45rem">
-            <button type="button" class="btn primary sm" onclick={() => setLed('blink', 3)}>Blink ×3</button>
-            <button type="button" class="btn ghost sm" onclick={() => setLed('on')}>Solid On</button>
-            <button type="button" class="btn ghost sm" onclick={() => setLed('off')}>Off</button>
-            <button type="button" class="btn ghost sm" onclick={() => setLed('heartbeat')}>Heartbeat</button>
-            <button type="button" class="btn ghost sm" onclick={() => setLed('mmc0')}>SD Activity (default)</button>
-          </div>
-        </div>
-
-        <form class="card" onsubmit={saveGpio}>
-          <h3 style="margin-top:0">GPIO Button Watcher</h3>
-          <p class="muted" style="font-size:.84rem;margin:0 0 .65rem">
-            Watch BCM GPIO pins (2–27) for a button press to GND (falling edge). Pair with a <strong>GPIO Pin Pressed</strong> rule in the <strong>Triggers</strong> tab.
-          </p>
-          <div class="row" style="gap:.5rem;align-items:flex-end">
-            <label style="flex:1;margin:0">
-              Watched BCM Pins (comma-separated, blank to disable)
-              <input class="mono" bind:value={gpioInput} placeholder="e.g. 17, 27" />
-            </label>
-            <button type="submit" class="btn primary" style="height:38px">Save Pins</button>
-          </div>
-        </form>
-
-        <form class="card" onsubmit={changePassword}>
-          <h3 style="margin:0 0 .85rem">Change Web Console Password</h3>
-          <div class="form-grid">
-            <label>Current Password <input type="password" bind:value={curPw} required /></label>
-            <label>New Password (min 8 chars) <input type="password" minlength="8" bind:value={newPw} required /></label>
-            <label>Confirm New Password <input type="password" minlength="8" bind:value={confirmPw} required /></label>
-          </div>
-          <div class="row" style="margin-top:1rem;padding-top:.85rem;border-top:1px solid var(--border)">
-            <button type="submit" class="btn primary">Update Password</button>
-          </div>
-        </form>
-
-        <div class="card">
-          <h3 style="margin-top:0">Power</h3>
-          <div class="row">
-            <button type="button" class="btn danger" onclick={() => sysAction('/api/v1/system/reboot', 'Reboot')}>Reboot Pi</button>
-            <button type="button" class="btn danger" onclick={() => sysAction('/api/v1/system/shutdown', 'Power off')}>Power Off</button>
-          </div>
-        </div>
+        <SystemTab {status} onRefresh={refresh} onToast={showToast} />
       {/if}
     </main>
   </div>

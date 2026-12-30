@@ -1,6 +1,7 @@
 use anyhow::Result;
-use axum::extract::{Path as AxumPath, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
@@ -18,7 +19,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tower_http::services::ServeDir;
 use tracing::{error, info, warn};
@@ -35,6 +36,128 @@ struct AppState {
     hid: HidManager,
     triggers: TriggerEngine,
     gpio_pins: Mutex<Vec<u32>>,
+    https: Mutex<HttpsManager>,
+}
+
+struct HttpsManager {
+    dir: PathBuf,
+    port: u16,
+    child: Option<Child>,
+}
+
+impl HttpsManager {
+    fn new(etc_dir: &Path) -> Self {
+        Self {
+            dir: etc_dir.to_path_buf(),
+            port: 8443,
+            child: None,
+        }
+    }
+
+    fn flag_path(&self) -> PathBuf {
+        self.dir.join("https.enabled")
+    }
+
+    fn pem_path(&self) -> PathBuf {
+        self.dir.join("tls.pem")
+    }
+
+    fn is_enabled(&self) -> bool {
+        self.flag_path().exists()
+    }
+
+    fn is_running(&mut self) -> bool {
+        self.child
+            .as_mut()
+            .map(|c| c.try_wait().ok().flatten().is_none())
+            .unwrap_or(false)
+    }
+
+    fn status(&mut self) -> serde_json::Value {
+        json!({
+            "enabled": self.is_enabled(),
+            "running": self.is_running(),
+            "port": self.port,
+            "cert_exists": self.pem_path().exists(),
+        })
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+
+    fn generate_cert(&self) -> Result<()> {
+        fs::create_dir_all(&self.dir)?;
+        let key = self.dir.join("tls.key");
+        let crt = self.dir.join("tls.crt");
+        let pem = self.pem_path();
+        let st = Command::new("openssl")
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-keyout",
+                &key.to_string_lossy(),
+                "-out",
+                &crt.to_string_lossy(),
+                "-days",
+                "3650",
+                "-subj",
+                "/CN=pwnpi.local",
+                "-addext",
+                "subjectAltName=IP:172.16.0.1,IP:172.24.0.1,IP:172.26.0.1,DNS:pwnpi.local",
+            ])
+            .status()?;
+        if !st.success() {
+            anyhow::bail!("openssl failed generating self-signed TLS certificate (is openssl installed?)");
+        }
+        let mut combined = fs::read(&key)?;
+        combined.push(b'\n');
+        combined.extend_from_slice(&fs::read(&crt)?);
+        let mut f = File::create(&pem)?;
+        f.write_all(&combined)?;
+        f.sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&key, fs::Permissions::from_mode(0o600));
+            let _ = fs::set_permissions(&pem, fs::Permissions::from_mode(0o600));
+        }
+        info!("generated self-signed TLS certificate at {}", pem.display());
+        Ok(())
+    }
+
+    fn start(&mut self, regenerate: bool) -> Result<()> {
+        self.stop();
+        fs::create_dir_all(&self.dir)?;
+        if regenerate || !self.pem_path().exists() {
+            self.generate_cert()?;
+        }
+        fs::write(self.flag_path(), "1\n")?;
+        let listen = format!(
+            "OPENSSL-LISTEN:{},reuseaddr,fork,cert={},verify=0",
+            self.port,
+            self.pem_path().display()
+        );
+        let child = Command::new("socat")
+            .args([&listen, "TCP:127.0.0.1:8000"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        self.child = Some(child);
+        info!("HTTPS TLS proxy listening on https://0.0.0.0:{}", self.port);
+        Ok(())
+    }
+
+    fn disable(&mut self) {
+        self.stop();
+        let _ = fs::remove_file(self.flag_path());
+    }
 }
 
 fn extract_token(headers: &HeaderMap) -> Option<&str> {
@@ -114,6 +237,7 @@ async fn get_status(State(st): State<Arc<AppState>>, headers: HeaderMap) -> impl
     let storage = data_storage_usage();
     let led = led_status();
     let gpio_pins = st.gpio_pins.lock().expect("gpio").clone();
+    let https = st.https.lock().expect("https").status();
     let boot_profile = fs::read_to_string(st.paths.db_dir.join(".boot_profile"))
         .ok()
         .map(|s| s.trim().to_string())
@@ -136,6 +260,7 @@ async fn get_status(State(st): State<Arc<AppState>>, headers: HeaderMap) -> impl
             "storage": storage,
             "led": led,
             "gpio_pins": gpio_pins,
+            "https": https,
             "boot_profile": boot_profile,
         })),
     )
@@ -1244,6 +1369,221 @@ async fn system_password(
     }
 }
 
+#[derive(Deserialize)]
+struct LogsQuery {
+    #[serde(default = "default_log_source")]
+    source: String,
+    #[serde(default = "default_log_lines")]
+    lines: usize,
+}
+fn default_log_source() -> String {
+    "pwnpi".into()
+}
+fn default_log_lines() -> usize {
+    200
+}
+
+async fn system_logs(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<LogsQuery>,
+) -> impl IntoResponse {
+    if let Err(c) = require_auth(&st, &headers) {
+        return (c, Json(json!({ "error": "unauthorized" })));
+    }
+    let limit = q.lines.clamp(10, 1000);
+    let raw = match q.source.as_str() {
+        "pwnpi" => fs::read_to_string("/var/log/pwnpi.log")
+            .unwrap_or_else(|e| format!("(unable to read /var/log/pwnpi.log: {e})")),
+        "firstboot" => fs::read_to_string("/data/firstboot.log")
+            .unwrap_or_else(|e| format!("(unable to read /data/firstboot.log: {e})")),
+        "dmesg" => match Command::new("dmesg").output() {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).into_owned(),
+            Err(e) => format!("(dmesg failed: {e})"),
+        },
+        other => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("unknown log source: {other}") })),
+            )
+        }
+    };
+    let all_lines: Vec<&str> = raw.lines().collect();
+    let start = all_lines.len().saturating_sub(limit);
+    let content = all_lines[start..].join("\n");
+    (
+        StatusCode::OK,
+        Json(json!({
+            "source": q.source,
+            "lines": all_lines.len() - start,
+            "content": content,
+        })),
+    )
+}
+
+async fn system_backup(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if let Err(c) = require_auth(&st, &headers) {
+        return (
+            c,
+            [(header::CONTENT_TYPE, "application/json")],
+            Bytes::from_static(br#"{"error":"unauthorized"}"#),
+        )
+            .into_response();
+    }
+    let res = tokio::task::spawn_blocking(|| {
+        Command::new("/bin/sh")
+            .args(["-c", "tar -C /data -cf - db payloads 2>/dev/null | gzip -c"])
+            .output()
+    })
+    .await;
+    match res {
+        Ok(Ok(out)) if out.status.success() && !out.stdout.is_empty() => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, "application/gzip"),
+                (
+                    header::CONTENT_DISPOSITION,
+                    "attachment; filename=\"pwnpi-backup.tar.gz\"",
+                ),
+            ],
+            Bytes::from(out.stdout),
+        )
+            .into_response(),
+        Ok(Ok(out)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("backup failed: {}", String::from_utf8_lossy(&out.stderr)) })),
+        )
+            .into_response(),
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": "backup command failed" })),
+        )
+            .into_response(),
+    }
+}
+
+async fn system_restore(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> impl IntoResponse {
+    if let Err(c) = require_auth(&st, &headers) {
+        return (c, Json(json!({ "error": "unauthorized" })));
+    }
+    if body.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "empty backup file" })),
+        );
+    }
+    let tmp = PathBuf::from("/tmp/pwnpi-restore.tar.gz");
+    if let Err(e) = fs::write(&tmp, &body) {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": format!("failed writing temp archive: {e}") })),
+        );
+    }
+    // Validate archive entries strictly before extracting
+    let list_out = Command::new("/bin/sh")
+        .args(["-c", "gzip -dc /tmp/pwnpi-restore.tar.gz | tar -tf -"])
+        .output();
+    let entries: Vec<String> = match list_out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        Ok(o) => {
+            let _ = fs::remove_file(&tmp);
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("invalid .tar.gz archive: {}", String::from_utf8_lossy(&o.stderr)) })),
+            );
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("tar inspect failed: {e}") })),
+            );
+        }
+    };
+    if entries.is_empty() {
+        let _ = fs::remove_file(&tmp);
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "archive contains no entries" })),
+        );
+    }
+    for entry in &entries {
+        let clean = entry.trim_start_matches("./");
+        if clean.starts_with('/')
+            || clean.contains("..")
+            || !(clean == "db"
+                || clean == "payloads"
+                || clean.starts_with("db/")
+                || clean.starts_with("payloads/"))
+        {
+            let _ = fs::remove_file(&tmp);
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("unsafe path in archive: {entry}") })),
+            );
+        }
+    }
+    let extract = Command::new("/bin/sh")
+        .args(["-c", "gzip -dc /tmp/pwnpi-restore.tar.gz | tar -C /data -xf - && sync"])
+        .status();
+    let _ = fs::remove_file(&tmp);
+    match extract {
+        Ok(s) if s.success() => {
+            if let Ok(startup) = st.templates.load_or_default_startup() {
+                st.triggers.set_rules(startup.triggers);
+            }
+            (
+                StatusCode::OK,
+                Json(json!({ "ok": true, "entries": entries.len() })),
+            )
+        }
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "error": "failed extracting backup archive" })),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct HttpsReq {
+    enabled: bool,
+    #[serde(default)]
+    regenerate: bool,
+}
+
+async fn system_https(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<HttpsReq>,
+) -> impl IntoResponse {
+    if let Err(c) = require_auth(&st, &headers) {
+        return (c, Json(json!({ "error": "unauthorized" })));
+    }
+    let mut https = st.https.lock().expect("https");
+    if req.enabled {
+        if let Err(e) = https.start(req.regenerate) {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": format!("{e:#}") })),
+            );
+        }
+    } else {
+        https.disable();
+    }
+    (StatusCode::OK, Json(json!({ "ok": true, "https": https.status() })))
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
@@ -1284,6 +1624,18 @@ async fn main() -> Result<()> {
     let triggers = TriggerEngine::new();
     triggers.set_rules(startup.triggers.clone());
 
+    let mut https = HttpsManager::new(
+        paths
+            .auth_file
+            .parent()
+            .unwrap_or_else(|| Path::new("/etc/pwnpi")),
+    );
+    if https.is_enabled() {
+        if let Err(e) = https.start(false) {
+            warn!("HTTPS TLS proxy startup failed: {e:#}");
+        }
+    }
+
     let state = Arc::new(AppState {
         paths: paths.clone(),
         auth,
@@ -1296,6 +1648,7 @@ async fn main() -> Result<()> {
         hid,
         triggers,
         gpio_pins: Mutex::new(Vec::new()),
+        https: Mutex::new(https),
     });
 
     // Fire ServiceStarted trigger actions on boot
@@ -1426,6 +1779,13 @@ async fn main() -> Result<()> {
         .route("/api/v1/system/led", post(system_led_set))
         .route("/api/v1/system/gpio", post(system_gpio_set))
         .route("/api/v1/system/password", post(system_password))
+        .route("/api/v1/system/logs", get(system_logs))
+        .route("/api/v1/system/backup", get(system_backup))
+        .route(
+            "/api/v1/system/restore",
+            post(system_restore).layer(DefaultBodyLimit::max(20 * 1024 * 1024)),
+        )
+        .route("/api/v1/system/https", post(system_https))
         .route("/api/v1/system/reboot", post(system_reboot))
         .route("/api/v1/system/shutdown", post(system_shutdown))
         .fallback_service(ServeDir::new(&paths.www_dir))

@@ -81,6 +81,9 @@ Every tab in the Web Console (`http://172.16.0.1:8000` over USB or `http://172.2
   - Edit **IP/CIDR**, **DHCP Range Start/End**, **Lease Time**, **Gateway**, and **DNS Server**.
 
 ### 9. System (`#/system`)
+- **Live Log Viewer:** View `/var/log/pwnpi.log`, `/data/firstboot.log`, or kernel `dmesg` directly in the browser (100/200/500 lines + optional 3-second auto-refresh).
+- **Config Backup & Restore:** Download all saved templates, triggers, and DuckyScript payloads (`/data/db` + `/data/payloads`) as a single `.tar.gz` archive, and restore from any backup safely.
+- **Optional HTTPS (Self-Signed TLS):** Enable/disable an encrypted TLS proxy on port **8443** alongside HTTP (`:8000`) with an auto-generated self-signed certificate (and one-click cert regeneration).
 - **Onboard ACT LED:** `Blink ×3`, `Solid On`, `Off`, `Heartbeat`, or `SD Activity (mmc0)`.
 - **GPIO Button Watcher:** Configure BCM GPIO pins (`2–27`) to monitor for button presses to GND and fire `GPIO Pin Pressed` triggers.
 - **Change Web Console Password:** Update your bcrypt-hashed `admin` password directly from the UI.
@@ -156,8 +159,14 @@ npm --prefix web run build
 # Run Rust workspace unit tests
 make test
 
-# Build flashable Pi Zero W image -> ./sdcard.img
+# Build flashable Pi Zero / Zero W image -> ./sdcard.img
 make firmware WIFI_COUNTRY=DE SSID=PwnPi
+
+# Or build for Raspberry Pi Zero 2 W (64-bit) — requires `rustup target add aarch64-unknown-linux-gnu`
+make firmware BOARD=rpi02w WIFI_COUNTRY=DE SSID=PwnPi
+
+# Package compressed release image + SHA256SUMS -> release/pwnpi-<BOARD>-<VERSION>.img.xz
+make release VERSION=v0.1.0 WIFI_COUNTRY=DE SSID=PwnPi
 ```
 
 From **Windows PowerShell** (via WSL2 Ubuntu):
@@ -242,7 +251,7 @@ All `/api/v1/*` endpoints require `Authorization: Bearer <token>` from `POST /ap
 | `/api/v1/templates`, `/snapshot`, `/:name`, `/:name/deploy`, `/:name/startup` | `GET`, `POST`, `DELETE` | Save snapshots, inspect, deploy, delete, and set boot profile |
 | `/api/v1/triggers`, `/api/v1/triggers/test` | `GET`, `POST` | Manage persisted trigger rules and fire test events |
 | `/api/v1/wifi`, `/api/v1/bluetooth`, `/api/v1/network`, `/api/v1/network/leases` | `GET`, `POST` | Configure & persist WiFi, Bluetooth NAP, interfaces, and view DHCP leases |
-| `/api/v1/system/led`, `/gpio`, `/password`, `/reboot`, `/shutdown` | `POST` | Control ACT LED, GPIO watcher, Web Console password, and power |
+| `/api/v1/system/led`, `/gpio`, `/password`, `/logs`, `/backup`, `/restore`, `/https`, `/reboot`, `/shutdown` | `GET`, `POST` | Live logs, backup/restore, HTTPS TLS toggle, ACT LED, GPIO watcher, password, and power |
 
 ---
 
@@ -266,14 +275,5 @@ ssh root@172.16.0.1 "chmod 0755 /tmp/pwnpi-daemon.new && mv /tmp/pwnpi-daemon.ne
 
 - **USB Ethernet not detected on Windows:** Verify the cable is in the **inner `USB`** port and is a data cable (not charge-only). In Device Manager, if it appears under *Other devices*, choose *Update driver → Browse my computer → Let me pick → Network adapters → Microsoft → Remote NDIS Compatible Device*.
 - **Mass Storage + USB Ethernet endpoint limit:** The Pi Zero W `dwc2` controller has **7 endpoints**. Disable **CDC ECM** when enabling **Mass Storage** on Windows (`RNDIS + Keyboard + Mouse + UMS = 6 / 7`).
-- **Inspecting logs:** Over SSH, check `/var/log/pwnpi.log`, `/data/firstboot.log`, and `dmesg`.
+- **Inspecting logs:** View live logs directly in **System → Live Log Viewer**, or over SSH via `/var/log/pwnpi.log`, `/data/firstboot.log`, and `dmesg`.
 - **Resetting first-boot credentials:** Delete `/data/var/lib/pwnpi/firstboot.done` and `/etc/pwnpi/auth.json`, then `reboot`.
-
----
-
-## Roadmap (Planned Ideas)
-
-- **Live Log Viewer** in the **System** tab to inspect `/var/log/pwnpi.log` directly in the browser without SSH.
-- **Config Backup / Restore** to export and import `/data/db` and `/data/payloads` as a single archive from the Web Console.
-- **Optional HTTPS (self-signed TLS)** for encrypted Web Console access over WiFi.
-- **Raspberry Pi Zero 2 W target** (`pwnpi_rpi02w_defconfig`) alongside Raspberry Pi Zero / Zero W.

@@ -14,9 +14,18 @@ BUILDROOT_VERSION := 2026.02.3
 BUILDROOT_SHA256  := 5a59e7501b0b4ec52c41f4bfa79412320e0b37eae5f719605a258e8d0c6fc7fb
 BUILDROOT_URL     := https://buildroot.org/downloads/buildroot-$(BUILDROOT_VERSION).tar.xz
 
+# Selectable board (rpi0w = Pi Zero / Zero W, rpi02w = Pi Zero 2 W 64-bit)
+BOARD ?= rpi0w
+
 BUILD_DIR ?= $(HOME)/pwnpi-build
 BR_SRC    := $(BUILD_DIR)/buildroot-$(BUILDROOT_VERSION)
+ifeq ($(BOARD),rpi02w)
+O         ?= $(BUILD_DIR)/output-rpi02w
+DEFCONFIG := pwnpi_rpi02w_defconfig
+else
 O         ?= $(BUILD_DIR)/output
+DEFCONFIG := pwnpi_rpi0w_defconfig
+endif
 export BR2_DL_DIR ?= $(BUILD_DIR)/dl
 
 # Selectable WiFi regulatory country code (default US; e.g. DE, GB, NL)
@@ -26,7 +35,6 @@ export PWNPI_WIFI_COUNTRY := $(WIFI_COUNTRY)
 export PWNPI_SSID         := $(SSID)
 
 EXTERNAL  := $(CURDIR)/buildroot
-DEFCONFIG := pwnpi_rpi0w_defconfig
 
 # Buildroot rejects PATH entries with spaces; strip Windows /mnt/* paths on WSL2.
 # Prepend ~/.cargo/bin so rustup/cargo works in non-login shells (wsl -- make ...).
@@ -37,14 +45,14 @@ BR := $(MAKE) -C $(BR_SRC) O=$(O) BR2_EXTERNAL=$(EXTERNAL)
 .PHONY: all release config menuconfig linux-menuconfig savedefconfig pwnpi-rebuild deploy clean help
 
 VERSION ?= v0.1.0
-RELEASE_IMG := $(CURDIR)/release/pwnpi-rpi0w-$(VERSION).img.xz
+RELEASE_IMG := $(CURDIR)/release/pwnpi-$(BOARD)-$(VERSION).img.xz
 
 all: $(O)/.config
 	$(BR) pwnpi-rebuild all
 	cp -f $(O)/images/sdcard.img $(CURDIR)/sdcard.img
 	@echo
 	@echo "================================================================="
-	@echo " Flashable Raspberry Pi Zero W image:"
+	@echo " Flashable Raspberry Pi ($(BOARD)) image:"
 	@echo "   $(CURDIR)/sdcard.img"
 	@echo "   (WiFi country: $(WIFI_COUNTRY), SSID: $(SSID))"
 	@echo "================================================================="
@@ -52,7 +60,7 @@ all: $(O)/.config
 release: all
 	mkdir -p $(CURDIR)/release
 	xz -T0 -6 -c $(CURDIR)/sdcard.img > $(RELEASE_IMG)
-	cd $(CURDIR)/release && sha256sum pwnpi-rpi0w-$(VERSION).img.xz > SHA256SUMS
+	cd $(CURDIR)/release && sha256sum pwnpi-$(BOARD)-$(VERSION).img.xz > SHA256SUMS-$(BOARD)
 	@echo "Release bundle ready:"
 	@ls -lh $(CURDIR)/release/
 

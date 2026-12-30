@@ -6,4 +6,4 @@ The author takes no responsibility for misuse of PwnPi or any information provid
 
 **You are solely responsible for complying with all applicable local, national, and international laws.**
 
-PwnPi is provided **"AS IS"**, without warranty of any kind, express or implied, as set out in [LICENSE](LICENSE).
+PwnPi is provided **"AS IS"**, without warranty of any kind, express or implied, as set out in [LICENSE](../LICENSE).

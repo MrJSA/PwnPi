@@ -48,6 +48,7 @@ VERSION ?= v0.1.0
 RELEASE_IMG := $(CURDIR)/release/pwnpi-$(BOARD)-$(VERSION).img.xz
 
 all: $(O)/.config
+	chmod +x $(EXTERNAL)/board/pwnpi/post-build.sh $(EXTERNAL)/board/pwnpi/post-image.sh
 	$(BR) pwnpi-rebuild all
 	cp -f $(O)/images/sdcard.img $(CURDIR)/sdcard.img
 	@echo

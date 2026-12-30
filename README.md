@@ -1,10 +1,14 @@
-# PwnPi — Pure-Rust + Svelte 5 Buildroot Firmware for Raspberry Pi Zero W
+# PwnPi — Pure-Rust + Svelte 5 Buildroot Firmware for Raspberry Pi Zero W & Zero 2 W
 
-**PwnPi** is a clean-room **Rust** + **Svelte 5** + **Buildroot 2026.02.3** minimal Linux firmware for **Raspberry Pi Zero / Zero W**, turning the board into a fast, self-contained USB OTG, WiFi, Bluetooth, HID (DuckyScript 1.0/2.0/3.0), and Mass Storage appliance.
+## About
 
-- **100% Rust backend** (`rust/crates/`): `pwnpi-daemon`, `pwnpi` CLI, `pwnpi-hashpw`, plus `pwnpi-core`, `pwnpi-usb`, `pwnpi-hid`, `pwnpi-net`, and `pwnpi-triggers`.
-- **Pre-compiled Svelte 5 Web Console** (`web/`): ~39 KB gzipped static bundle served directly by `pwnpi-daemon` — zero Node.js and zero runtime overhead on the Pi.
-- **Minimal Buildroot image (`sdcard.img`)**: BusyBox init, no OLED/SPI overhead, no kernel boot logo, auto-expanding persistent `/data` partition (uses your full SD card), and baked-in pentest & diagnostic tools.
+**PwnPi** is inspired by the original **P4wnP1 A.L.O.A.** concept and feature set, rebuilt from the ground up in **Rust**, **Svelte 5**, and **Buildroot 2026.02.3** for **Raspberry Pi Zero / Zero W** and **Raspberry Pi Zero 2 W**.
+
+Where the legacy stack relied on heavy Go/gRPC services, older Raspbian/Kali base images, and fragile runtime scripts, PwnPi is designed to be **more refined, much faster, and reliable out of the box**:
+
+- **100% Rust backend** (`rust/crates/`): `pwnpi-daemon`, `pwnpi` CLI, `pwnpi-hashpw`, plus `pwnpi-core`, `pwnpi-usb`, `pwnpi-hid`, `pwnpi-net`, and `pwnpi-triggers` — fast boot, low RAM usage, atomic `fsync` config persistence, and native DuckyScript 1.0/2.0/3.0 execution.
+- **Pre-compiled Svelte 5 Web Console** (`web/`): ~45 KB gzipped static bundle served directly by `pwnpi-daemon` — zero Node.js and zero runtime overhead on the Pi.
+- **Minimal Buildroot 2026.02.3 images (`rpi0w` & `rpi02w`)**: BusyBox init, no OLED/SPI bloat, no kernel boot logo, auto-expanding persistent `/data` partition (uses your full SD card), unique per-device generated credentials, and baked-in pentest & diagnostic tools.
 
 > **Authorized testing only.** Use PwnPi only on systems you own or have explicit written permission to test. See [DISCLAIMER.md](DISCLAIMER.md).
 

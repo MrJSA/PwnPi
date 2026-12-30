@@ -1,0 +1,135 @@
+name: Build & Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+      wifi_country:
+        description: 'Default WiFi regulatory country code (overridable via /boot/pwnpi.conf)'
+        required: true
+        default: 'DE'
+      ssid:
+        description: 'Default WiFi AP SSID'
+        required: true
+        default: 'PwnPi'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Firmware (${{ matrix.board }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: rpi0w
+            rust_target: arm-unknown-linux-gnueabihf
+          - board: rpi02w
+            rust_target: aarch64-unknown-linux-gnu
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h
+
+      - name: Install Buildroot prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git wget cpio unzip rsync bc file xz-utils
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Setup Node.js and build Svelte 5 Web Console
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build web frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Cache Buildroot downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/pwnpi-build/dl
+          key: br-dl-2026.02.3-${{ matrix.board }}-${{ hashFiles('buildroot/configs/pwnpi_*_defconfig') }}
+          restore-keys: |
+            br-dl-2026.02.3-${{ matrix.board }}-
+            br-dl-2026.02.3-
+
+      - name: Build firmware release archive (${{ matrix.board }})
+        env:
+          VERSION: ${{ github.event.inputs.version || github.ref_name }}
+          WIFI_COUNTRY: ${{ github.event.inputs.wifi_country || 'DE' }}
+          SSID: ${{ github.event.inputs.ssid || 'PwnPi' }}
+        run: |
+          make release BOARD=${{ matrix.board }} VERSION="$VERSION" WIFI_COUNTRY="$WIFI_COUNTRY" SSID="$SSID"
+
+      - name: Upload release artifact (${{ matrix.board }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.board }}
+          path: |
+            release/pwnpi-${{ matrix.board }}-*.img.xz
+            release/SHA256SUMS-${{ matrix.board }}
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all board artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+
+      - name: Combine SHA256SUMS
+        working-directory: dist-artifacts
+        run: |
+          cat SHA256SUMS-* > SHA256SUMS
+          rm -f SHA256SUMS-*
+          ls -lh
+          cat SHA256SUMS
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.version || github.ref_name }}
+          name: PwnPi ${{ github.event.inputs.version || github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ## PwnPi ${{ github.event.inputs.version || github.ref_name }}
+
+            Pre-built minimal Buildroot 2026.02.3 + Rust + Svelte 5 firmware images:
+            - **`pwnpi-rpi0w-*.img.xz`** — Raspberry Pi Zero / Zero W (ARMv6 32-bit)
+            - **`pwnpi-rpi02w-*.img.xz`** — Raspberry Pi Zero 2 W (ARM64 64-bit)
+
+            Flash directly with **Raspberry Pi Imager** (*Choose OS → Use custom*) or **balenaEtcher** (no need to decompress `.img.xz` first).
+            Verify integrity with `sha256sum -c SHA256SUMS`.
+          files: |
+            dist-artifacts/*.img.xz
+            dist-artifacts/SHA256SUMS

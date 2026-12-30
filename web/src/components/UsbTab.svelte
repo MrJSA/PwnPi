@@ -71,6 +71,7 @@
   let deletingUms = $state('');
   let showCustomPath = $state(false);
   let newUmsName = $state('drive-2gb.img');
+  let newUmsLabel = $state('PWNPI');
   let newUmsSizeMb = $state(2048);
 
   function formatBytes(bytes) {
@@ -108,7 +109,11 @@
       const name = newUmsName.trim() || suggestNameForSize(Number(newUmsSizeMb));
       const res = await api('/api/v1/ums/create', {
         method: 'POST',
-        body: JSON.stringify({ name, size_mb: Number(newUmsSizeMb) }),
+        body: JSON.stringify({
+          name,
+          size_mb: Number(newUmsSizeMb),
+          label: newUmsLabel.trim() || 'PWNPI',
+        }),
       });
       draft.ums_file = res.path;
       dirty = true;
@@ -205,6 +210,7 @@
           body: JSON.stringify({
             name: newUmsName.trim() || 'flashdrive.img',
             size_mb: Number(newUmsSizeMb),
+            label: newUmsLabel.trim() || 'PWNPI',
           }),
         });
         draft.ums_file = created.path;
@@ -386,12 +392,16 @@
 
           <div class="ums-create">
             <div class="muted" style="font-size:.78rem;margin-bottom:.35rem">Create a new FAT32 drive on SD card:</div>
-            <div class="row" style="gap:.45rem;align-items:flex-end">
-              <label style="flex:1;margin:0">
-                Name
+            <div class="row" style="gap:.45rem;align-items:flex-end;flex-wrap:wrap">
+              <label style="flex:1;min-width:130px;margin:0">
+                Image File
                 <input bind:value={newUmsName} placeholder="drive-2gb.img" />
               </label>
-              <label style="width:105px;margin:0">
+              <label style="width:125px;margin:0">
+                Drive Label
+                <input bind:value={newUmsLabel} maxlength="11" placeholder="PWNPI" />
+              </label>
+              <label style="width:96px;margin:0">
                 Size
                 <select
                   bind:value={newUmsSizeMb}

@@ -860,9 +860,14 @@ struct CreateUmsReq {
     name: String,
     #[serde(default = "default_ums_mb")]
     size_mb: u32,
+    #[serde(default = "default_ums_label")]
+    label: String,
 }
 fn default_ums_mb() -> u32 {
     32
+}
+fn default_ums_label() -> String {
+    "PWNPI".into()
 }
 
 async fn create_ums_image(
@@ -881,10 +886,11 @@ async fn create_ums_image(
         );
     }
     let size_mb = req.size_mb.clamp(4, 4096);
+    let label = req.label;
     let full = st.paths.ums_dir.join(&clean);
     let path_str = full.to_string_lossy().to_string();
     let p_clone = path_str.clone();
-    let res = tokio::task::spawn_blocking(move || pwnpi_usb::ensure_fat_image(&p_clone, size_mb))
+    let res = tokio::task::spawn_blocking(move || pwnpi_usb::ensure_fat_image(&p_clone, size_mb, &label))
         .await;
     match res {
         Ok(Ok(())) => (StatusCode::OK, Json(json!({ "ok": true, "path": path_str }))),

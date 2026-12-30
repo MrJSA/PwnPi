@@ -207,7 +207,7 @@ impl UsbManager {
                 resolved_ums = "/data/ums/flashdrive.img".to_string();
             }
             if !Path::new(&resolved_ums).exists() && !settings.ums_cdrom {
-                ensure_fat_image(&resolved_ums, 2048)?;
+                ensure_fat_image(&resolved_ums, 2048, "PWNPI")?;
             }
         }
 
@@ -404,12 +404,24 @@ fn setup_usb_bridge(ifaces: &[String]) {
 }
 
 /// Create and FAT-format a USB Mass Storage backing image file.
-pub fn ensure_fat_image(path: &str, size_mb: u32) -> Result<()> {
+pub fn ensure_fat_image(path: &str, size_mb: u32, label: &str) -> Result<()> {
     let p = Path::new(path);
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent)?;
     }
-    info!("creating {}MB FAT UMS image at {}", size_mb, path);
+    let clean_label: String = label
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .take(11)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let vol_label = if clean_label.is_empty() {
+        "PWNPI".to_string()
+    } else {
+        clean_label
+    };
+    info!("creating {}MB FAT UMS image '{}' at {}", size_mb, vol_label, path);
     let f = fs::File::create(p).with_context(|| format!("creating UMS image {path}"))?;
     f.set_len(u64::from(size_mb) * 1024 * 1024)?;
     f.sync_all()?;
@@ -420,7 +432,7 @@ pub fn ensure_fat_image(path: &str, size_mb: u32) -> Result<()> {
     let mut formatted = false;
     let mut last_err = String::new();
     for bin in ["mkfs.vfat", "mkfs.fat", "mkdosfs", "/sbin/mkdosfs", "/sbin/mkfs.vfat", "/usr/sbin/mkfs.fat"] {
-        match Command::new(bin).args(["-n", "PWNPI", path]).status() {
+        match Command::new(bin).args(["-n", &vol_label, path]).status() {
             Ok(st) if st.success() => {
                 formatted = true;
                 break;

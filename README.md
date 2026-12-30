@@ -14,6 +14,49 @@ The original P4wnP1 A.L.O.A. became quite fragile over time — Kali Linux no lo
 
 ---
 
+## Quick Start — Download & Flash
+
+You don't need to build anything to get started. Pre-built images for **Raspberry Pi Zero / Zero W** and **Raspberry Pi Zero 2 W** are published automatically on the **[Latest GitHub Release](https://github.com/MrJSA/PwnPi/releases/latest)**:
+
+1. **Download the image for your board** from **[Releases (Latest)](https://github.com/MrJSA/PwnPi/releases/latest)**:
+   - **Raspberry Pi Zero / Zero W:** `pwnpi-rpi0w-*.img.xz`
+   - **Raspberry Pi Zero 2 W:** `pwnpi-rpi02w-*.img.xz`
+   - *(Optional)* Verify the download with `SHA256SUMS`:
+     ```bash
+     sha256sum -c SHA256SUMS --ignore-missing
+     ```
+2. **Flash to a microSD card** (4 GB or larger — `/data` auto-expands to use the full card on first boot):
+   - **Raspberry Pi Imager (recommended):** Open Raspberry Pi Imager → *Choose OS* → *Use custom* → select the `.img.xz` file directly (no need to extract it) → choose your microSD card → *Write*.
+   - **balenaEtcher:** Select the `.img.xz` file → select your microSD card → *Flash*.
+   - **Linux / macOS `dd`:**
+     ```bash
+     xz -dc pwnpi-rpi0w-*.img.xz | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
+     ```
+3. ***(Optional)* Pre-boot config:** Open the `PWNPI_BOOT` FAT32 partition on your PC to rename `pwnpi.conf.example` → `pwnpi.conf` (to set `WIFI_COUNTRY` / `SSID` / `PSK`) or drop in your `authorized_keys` file for passwordless SSH.
+4. **Boot & connect:** Plug a **data-capable micro-USB cable** into the **inner `USB` port** on the Pi Zero (not `PWR IN`), wait **~20–30 seconds** on first boot, then open **`http://172.16.0.1:8000`** (retrieve your generated first-boot password from `pwnpi-credentials.txt` on `PWNPI_BOOT` or over SSH at `/root/INITIAL_CREDENTIALS.txt`).
+
+---
+
+## Screenshots
+
+| Dashboard | USB Gadget (Cable & 7-Endpoint Budget) |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![USB Gadget](docs/screenshots/usb-gadget.png) |
+
+| HID Keyboard, DuckyScript 3.0 & Mouse | Templates & Profiles |
+|---|---|
+| ![HID and DuckyScript](docs/screenshots/hid-duckyscript.png) | ![Templates and Profiles](docs/screenshots/templates.png) |
+
+| Triggers & Multi-Step Action Sequences | Network & DHCP Leases |
+|---|---|
+| ![Triggers and Action Sequences](docs/screenshots/triggers-sequences.png) | ![Network and DHCP Leases](docs/screenshots/network-leases.png) |
+
+| System (Live Logs, Backup/Restore, HTTPS, LED & GPIO) |
+|---|
+| ![System](docs/screenshots/system.png) |
+
+---
+
 ## Web Console & What You Can Adjust
 
 Every tab in the Web Console (`http://172.16.0.1:8000` over USB or `http://172.24.0.1:8000` over WiFi) uses hash-based URLs (`#/usb`, `#/hid/Windows/Prank`, `#/templates`, etc.), so refreshing the browser keeps your current page. All deployed changes automatically persist to `/data/db/startup.json` using atomic `fsync` writes.

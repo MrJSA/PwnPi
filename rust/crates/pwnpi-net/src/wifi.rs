@@ -22,6 +22,8 @@ pub struct WifiStatus {
     pub country: String,
     pub ssid: String,
     pub channel: u8,
+    pub hidden: bool,
+    pub sta_ssid: String,
     pub hostapd_running: bool,
     pub wpa_running: bool,
 }
@@ -65,6 +67,8 @@ impl WifiManager {
             country: self.settings.country.clone(),
             ssid: self.settings.ssid.clone(),
             channel: self.settings.channel,
+            hidden: self.settings.hidden,
+            sta_ssid: self.settings.sta_ssid.clone(),
             hostapd_running,
             wpa_running,
         }

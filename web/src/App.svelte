@@ -96,7 +96,17 @@
       const st = await api('/api/v1/status');
       status = st;
       if (st.usb?.settings) usb = { ...usb, ...st.usb.settings };
-      if (st.wifi) wifi = { ...wifi, mode: st.wifi.active_mode, country: st.wifi.country, ssid: st.wifi.ssid, channel: st.wifi.channel };
+      if (st.wifi) {
+        wifi = {
+          ...wifi,
+          mode: st.wifi.active_mode,
+          country: st.wifi.country,
+          ssid: st.wifi.ssid,
+          channel: st.wifi.channel,
+          hidden: Boolean(st.wifi.hidden),
+          sta_ssid: st.wifi.sta_ssid || '',
+        };
+      }
       if (st.bluetooth) bt = { ...bt, ...st.bluetooth };
     } catch (err) {
       if (err.status === 401) handleAuthError();

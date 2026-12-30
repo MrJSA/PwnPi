@@ -1,0 +1,83 @@
+#!/bin/sh
+# S05data -- Mount persistent /data partition (mmcblk0p3) and import optional
+# /boot/pwnpi.conf or /boot/authorized_keys overrides.
+set -u
+
+DATA_DEV="/dev/mmcblk0p3"
+BOOT_DEV="/dev/mmcblk0p1"
+
+start() {
+    mkdir -p /data /boot
+
+    if [ -b "$DATA_DEV" ]; then
+        # Auto-expand partition 3 (/data) to fill the SD card on first boot
+        if ! mountpoint -q /data && command -v fdisk >/dev/null 2>&1 && command -v resize2fs >/dev/null 2>&1; then
+            DISK_SECTORS="$(cat /sys/block/mmcblk0/size 2>/dev/null || echo 0)"
+            PART_START="$(cat /sys/block/mmcblk0/mmcblk0p3/start 2>/dev/null || echo 0)"
+            PART_SIZE="$(cat /sys/block/mmcblk0/mmcblk0p3/size 2>/dev/null || echo 0)"
+            PART_END=$((PART_START + PART_SIZE))
+            # Expand if more than 16 MiB (32768 sectors) of free space remains
+            if [ "$DISK_SECTORS" -gt 0 ] && [ "$PART_START" -gt 0 ] && [ $((DISK_SECTORS - PART_END)) -gt 32768 ]; then
+                echo "[S05data] expanding $DATA_DEV to fill SD card..."
+                printf "d\n3\nn\np\n3\n%s\n\nw\n" "$PART_START" | fdisk /dev/mmcblk0 >/dev/null 2>&1 || true
+                partx -u /dev/mmcblk0 >/dev/null 2>&1 || true
+                tune2fs -O large_file "$DATA_DEV" >/dev/null 2>&1 || true
+                e2fsck -fy "$DATA_DEV" >/dev/null 2>&1 || true
+                resize2fs "$DATA_DEV" >/dev/null 2>&1 || true
+            fi
+        fi
+
+        if ! mountpoint -q /data; then
+            mount -t ext4 -o noatime "$DATA_DEV" /data 2>/dev/null || {
+                echo "[S05data] WARNING: failed to mount $DATA_DEV on /data" >&2
+                return 0
+            }
+        fi
+    else
+        echo "[S05data] WARNING: $DATA_DEV not found; using tmpfs for /data" >&2
+        mount -t tmpfs tmpfs /data 2>/dev/null || true
+    fi
+
+    mkdir -p /data/etc/pwnpi /data/var/lib/pwnpi /data/db /data/payloads/Windows /data/payloads/MacOS /data/payloads/Linux /data/ums /data/ssh /data/root
+    chmod 0700 /data/etc/pwnpi /data/root
+
+    # Seed default payload categories/scripts on first boot if Windows/ is empty
+    if [ -d /usr/local/pwnpi/payloads-seed ] && [ -z "$(ls -A /data/payloads/Windows 2>/dev/null)" ]; then
+        cp -a /usr/local/pwnpi/payloads-seed/. /data/payloads/
+    fi
+
+    if [ ! -f /data/etc/pwnpi.conf ] && [ -f /etc/default/pwnpi ]; then
+        cp /etc/default/pwnpi /data/etc/pwnpi.conf
+        chmod 0600 /data/etc/pwnpi.conf
+    fi
+
+    if [ -b "$BOOT_DEV" ]; then
+        if mount -t vfat -o ro "$BOOT_DEV" /boot 2>/dev/null; then
+            if [ -f /boot/pwnpi.conf ]; then
+                tr -d '\r' < /boot/pwnpi.conf > /data/etc/pwnpi.conf
+                chmod 0600 /data/etc/pwnpi.conf
+                echo "[S05data] imported /boot/pwnpi.conf -> /data/etc/pwnpi.conf"
+            fi
+            if [ -f /boot/authorized_keys ]; then
+                mkdir -p /data/root/.ssh
+                chmod 0700 /data/root/.ssh
+                tr -d '\r' < /boot/authorized_keys > /data/root/.ssh/authorized_keys
+                chmod 0600 /data/root/.ssh/authorized_keys
+                echo "[S05data] imported /boot/authorized_keys"
+            fi
+            umount /boot 2>/dev/null || true
+        fi
+    fi
+}
+
+stop() {
+    sync
+    mountpoint -q /data && umount /data 2>/dev/null || true
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop)  stop ;;
+    restart) stop; start ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

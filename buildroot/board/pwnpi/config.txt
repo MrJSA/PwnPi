@@ -1,0 +1,15 @@
+# PwnPi boot configuration for Raspberry Pi Zero / Zero W (Buildroot)
+start_file=start.elf
+fixup_file=fixup.dat
+kernel=zImage
+
+# Note: gpu_mem=16 requires start_cd.elf (not shipped); 64M works with start.elf
+gpu_mem=64
+
+# Enable UART for serial console (keeps PL011 ttyAMA0 free for onboard Bluetooth)
+enable_uart=1
+
+# USB OTG peripheral mode (dwc2) -- required for all USB gadget functions
+# (HID keyboard/mouse, RNDIS/ECM Ethernet, Mass Storage, Serial)
+[all]
+dtoverlay=dwc2,dr_mode=peripheral

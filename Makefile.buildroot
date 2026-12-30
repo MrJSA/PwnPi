@@ -1,0 +1,99 @@
+# PwnPi Buildroot firmware build (run on Linux or WSL2).
+#
+#   make -f Makefile.buildroot config [WIFI_COUNTRY=DE] [SSID=PwnPi]
+#   make -f Makefile.buildroot [WIFI_COUNTRY=DE]     # -> ./sdcard.img
+#   make -f Makefile.buildroot release [VERSION=v0.1.0] # -> release/pwnpi-rpi0w-v0.1.0.img.xz + SHA256SUMS
+#   make -f Makefile.buildroot pwnpi-rebuild         # rebuild Rust binaries + regenerate sdcard.img
+#   make -f Makefile.buildroot menuconfig | linux-menuconfig | savedefconfig
+#   make -f Makefile.buildroot br-<target>           # any Buildroot target
+#
+# From Windows (WSL2):
+#   wsl -d Ubuntu -- make -C /mnt/c/path/to/PwnPi -f Makefile.buildroot WIFI_COUNTRY=DE
+
+BUILDROOT_VERSION := 2026.02.3
+BUILDROOT_SHA256  := 5a59e7501b0b4ec52c41f4bfa79412320e0b37eae5f719605a258e8d0c6fc7fb
+BUILDROOT_URL     := https://buildroot.org/downloads/buildroot-$(BUILDROOT_VERSION).tar.xz
+
+BUILD_DIR ?= $(HOME)/pwnpi-build
+BR_SRC    := $(BUILD_DIR)/buildroot-$(BUILDROOT_VERSION)
+O         ?= $(BUILD_DIR)/output
+export BR2_DL_DIR ?= $(BUILD_DIR)/dl
+
+# Selectable WiFi regulatory country code (default US; e.g. DE, GB, NL)
+WIFI_COUNTRY ?= US
+SSID         ?= PwnPi
+export PWNPI_WIFI_COUNTRY := $(WIFI_COUNTRY)
+export PWNPI_SSID         := $(SSID)
+
+EXTERNAL  := $(CURDIR)/buildroot
+DEFCONFIG := pwnpi_rpi0w_defconfig
+
+# Buildroot rejects PATH entries with spaces; strip Windows /mnt/* paths on WSL2.
+# Prepend ~/.cargo/bin so rustup/cargo works in non-login shells (wsl -- make ...).
+export PATH := $(HOME)/.cargo/bin:$(shell printf '%s' "$$PATH" | tr ':' '\n' | grep -v -e ' ' -e '^/mnt/' | paste -sd: -)
+
+BR := $(MAKE) -C $(BR_SRC) O=$(O) BR2_EXTERNAL=$(EXTERNAL)
+
+.PHONY: all release config menuconfig linux-menuconfig savedefconfig pwnpi-rebuild deploy clean help
+
+VERSION ?= v0.1.0
+RELEASE_IMG := $(CURDIR)/release/pwnpi-rpi0w-$(VERSION).img.xz
+
+all: $(O)/.config
+	$(BR) pwnpi-rebuild all
+	cp -f $(O)/images/sdcard.img $(CURDIR)/sdcard.img
+	@echo
+	@echo "================================================================="
+	@echo " Flashable Raspberry Pi Zero W image:"
+	@echo "   $(CURDIR)/sdcard.img"
+	@echo "   (WiFi country: $(WIFI_COUNTRY), SSID: $(SSID))"
+	@echo "================================================================="
+
+release: all
+	mkdir -p $(CURDIR)/release
+	xz -T0 -6 -c $(CURDIR)/sdcard.img > $(RELEASE_IMG)
+	cd $(CURDIR)/release && sha256sum pwnpi-rpi0w-$(VERSION).img.xz > SHA256SUMS
+	@echo "Release bundle ready:"
+	@ls -lh $(CURDIR)/release/
+
+$(BR_SRC)/Makefile:
+	mkdir -p $(BUILD_DIR) $(BR2_DL_DIR)
+	wget -q -O $(BUILD_DIR)/buildroot-$(BUILDROOT_VERSION).tar.xz $(BUILDROOT_URL)
+	echo "$(BUILDROOT_SHA256)  $(BUILD_DIR)/buildroot-$(BUILDROOT_VERSION).tar.xz" | sha256sum -c -
+	tar -C $(BUILD_DIR) -xf $(BUILD_DIR)/buildroot-$(BUILDROOT_VERSION).tar.xz
+	touch $@
+
+$(O)/.config: $(EXTERNAL)/configs/$(DEFCONFIG) | $(BR_SRC)/Makefile
+	$(MAKE) -f $(firstword $(MAKEFILE_LIST)) config
+
+config: | $(BR_SRC)/Makefile
+	$(BR) $(DEFCONFIG)
+
+menuconfig linux-menuconfig savedefconfig: | $(O)/.config
+	$(BR) $@
+
+pwnpi-rebuild: | $(O)/.config
+	$(BR) pwnpi-rebuild all
+	cp -f $(O)/images/sdcard.img $(CURDIR)/sdcard.img
+
+PI ?= 172.16.0.1
+deploy:
+	@echo "Deploying pwnpi-daemon, pwnpi CLI, and web UI to root@$(PI)..."
+	@scp -o StrictHostKeyChecking=accept-new \
+		$(O)/target/usr/local/bin/pwnpi-daemon \
+		$(O)/target/usr/local/bin/pwnpi \
+		root@$(PI):/tmp/
+	@scp -o StrictHostKeyChecking=accept-new -r \
+		$(CURDIR)/web/dist/. \
+		root@$(PI):/usr/local/pwnpi/www/
+	@ssh -o StrictHostKeyChecking=accept-new root@$(PI) \
+		'mv /tmp/pwnpi-daemon /usr/local/bin/pwnpi-daemon && mv /tmp/pwnpi /usr/local/bin/pwnpi && chmod 0755 /usr/local/bin/pwnpi-daemon /usr/local/bin/pwnpi && killall pwnpi-daemon && echo "Deployed and restarted pwnpi-daemon!"'
+
+br-%: | $(O)/.config
+	$(BR) $*
+
+clean:
+	$(BR) clean
+
+help:
+	@sed -n '2,10p' $(firstword $(MAKEFILE_LIST))

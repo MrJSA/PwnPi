@@ -1,0 +1,17 @@
+image boot.vfat {
+	vfat {
+		label = "PWNPI_BOOT"
+		files = {
+#BOOT_FILES#
+		}
+	}
+	size = 64M
+}
+
+image data.ext4 {
+	ext4 {
+		label = "pwnpi-data"
+		use-mke2fs = true
+	}
+	size = 256M
+}

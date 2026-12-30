@@ -1,0 +1,20 @@
+# Reference examples and private local files
+Examples/
+Private/
+
+# Rust, Web & Buildroot artifacts
+rust/target/
+target/
+web/node_modules/
+release/
+sdcard.img
+*.img
+*.img.xz
+SHA256SUMS
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+*~

@@ -1,0 +1,27 @@
+#!/bin/sh
+# pwnpi-run -- Supervises the Rust pwnpi-daemon under BusyBox init.
+set -u
+
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PWNPI_ROOT="/usr/local/pwnpi"
+export PWNPI_DATA="/data"
+export PWNPI_ETC="/etc/pwnpi"
+export RUST_LOG="info"
+
+[ -r /etc/default/pwnpi ] && . /etc/default/pwnpi
+[ -r /data/etc/pwnpi.conf ] && . /data/etc/pwnpi.conf
+export WIFI_COUNTRY SSID
+
+LOG="/var/log/pwnpi.log"
+
+if ! mountpoint -q /sys/kernel/config 2>/dev/null; then
+    mount -t configfs none /sys/kernel/config 2>/dev/null || true
+fi
+
+while true; do
+    echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] starting pwnpi-daemon" >> "$LOG"
+    /usr/local/bin/pwnpi-daemon >> "$LOG" 2>&1
+    rc=$?
+    echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] pwnpi-daemon exited ($rc); restarting in 3s" >> "$LOG"
+    sleep 3
+done

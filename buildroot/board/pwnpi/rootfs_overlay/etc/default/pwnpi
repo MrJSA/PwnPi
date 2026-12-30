@@ -1,0 +1,7 @@
+# Default PwnPi Buildroot settings.
+# Override at build time with: make WIFI_COUNTRY=DE
+# Override on the SD card by creating pwnpi.conf on the FAT32 boot partition
+# (or editing /data/etc/pwnpi.conf on the Pi).
+WIFI_COUNTRY=US
+SSID=PwnPi
+PSK=

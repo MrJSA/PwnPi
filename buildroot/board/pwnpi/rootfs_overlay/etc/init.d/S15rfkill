@@ -1,0 +1,21 @@
+#!/bin/sh
+# S15rfkill -- Unblock WiFi/BT rfkill and apply selectable WiFi regulatory country
+# (runs after S10udevd and S11modules so brcmfmac/rfkill are ready).
+set -u
+
+WIFI_COUNTRY="US"
+[ -r /etc/default/pwnpi ] && . /etc/default/pwnpi
+[ -r /data/etc/pwnpi.conf ] && . /data/etc/pwnpi.conf
+
+case "${1:-}" in
+    start)
+        ip link set lo up 2>/dev/null || true
+        rfkill unblock all 2>/dev/null || true
+        if [ -n "${WIFI_COUNTRY:-}" ] && command -v iw >/dev/null 2>&1; then
+            iw reg set "${WIFI_COUNTRY}" 2>/dev/null || true
+            echo "[S15rfkill] WiFi regulatory domain set to ${WIFI_COUNTRY}"
+        fi
+        ;;
+    stop|restart) ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

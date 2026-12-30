@@ -1,0 +1,5 @@
+config BR2_PACKAGE_PWNPI
+	bool "pwnpi"
+	help
+	  PwnPi pure-Rust daemon, CLI client, password helper, keymaps,
+	  and clean web console.

@@ -1,0 +1,20 @@
+[package]
+name = "pwnpi-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+pwnpi-core = { path = "../pwnpi-core" }
+pwnpi-hid = { path = "../pwnpi-hid" }
+pwnpi-net = { path = "../pwnpi-net" }
+pwnpi-triggers = { path = "../pwnpi-triggers" }
+pwnpi-usb = { path = "../pwnpi-usb" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

@@ -1,0 +1,131 @@
+#!/bin/sh
+# S20pwnpi-firstboot -- Fast one-time per-device credential bootstrap on /data.
+set -eu
+
+FLAG="/data/var/lib/pwnpi/firstboot.done"
+CREDS="/data/INITIAL_CREDENTIALS.txt"
+AUTH_JSON="/etc/pwnpi/auth.json"
+PSK_FILE="/etc/pwnpi/generated-ap.psk"
+BOOT_DEV="/dev/mmcblk0p1"
+LOG="/data/firstboot.log"
+
+log() {
+    echo "[S20pwnpi-firstboot] $*" | tee -a "$LOG" >&2
+}
+
+gen_pw() {
+    LC_ALL=C tr -dc '23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz' < /dev/urandom | head -c "${1:-16}"
+}
+
+led_path() {
+    for p in /sys/class/leds/ACT /sys/class/leds/led0 /sys/class/leds/mmc0::; do
+        [ -d "$p" ] && { printf '%s' "$p"; return 0; }
+    done
+    return 1
+}
+
+led_busy() {
+    l="$(led_path)" || return 0
+    echo timer > "$l/trigger" 2>/dev/null || return 0
+    echo 100 > "$l/delay_on" 2>/dev/null || true
+    echo 100 > "$l/delay_off" 2>/dev/null || true
+}
+
+led_normal() {
+    l="$(led_path)" || return 0
+    echo mmc0 > "$l/trigger" 2>/dev/null || echo none > "$l/trigger" 2>/dev/null || true
+}
+
+start() {
+    mkdir -p /data/ssh /data/root /data/etc/pwnpi /data/var/lib/pwnpi
+
+    if [ ! -f /data/ssh/ssh_host_ed25519_key ]; then
+        log "generating per-device ed25519 SSH host key..."
+        ssh-keygen -t ed25519 -N "" -f /data/ssh/ssh_host_ed25519_key >/dev/null 2>&1 || true
+    fi
+
+    if [ -f "$FLAG" ]; then
+        return 0
+    fi
+
+    led_busy
+    trap 'led_normal' EXIT
+    log "running first-boot credential setup..."
+    umask 077
+
+    WIFI_COUNTRY="DE"
+    SSID="PwnPi"
+    PSK=""
+    [ -r /etc/default/pwnpi ] && . /etc/default/pwnpi
+    [ -r /data/etc/pwnpi.conf ] && . /data/etc/pwnpi.conf
+
+    ADMIN_PW="$(gen_pw 16)"
+    ROOT_PW="$(gen_pw 16)"
+    [ -n "${PSK:-}" ] || PSK="$(gen_pw 20)"
+
+    if [ ! -f "$AUTH_JSON" ]; then
+        log "hashing web console admin password (Rust pwnpi-hashpw)..."
+        printf '%s' "$ADMIN_PW" | /usr/local/bin/pwnpi-hashpw --username admin --output "$AUTH_JSON"
+        chmod 0600 "$AUTH_JSON"
+    fi
+
+    if [ ! -f "$PSK_FILE" ]; then
+        printf '%s\n' "$PSK" > "$PSK_FILE"
+        chmod 0600 "$PSK_FILE"
+    fi
+
+    log "setting root SSH password (via mkpasswd sha512)..."
+    ROOT_HASH="$(mkpasswd -m sha512 "$ROOT_PW")"
+    awk -F: -v OFS=: -v h="$ROOT_HASH" '$1=="root"{$2=h} {print}' /etc/shadow > /etc/shadow.new
+    chmod 0600 /etc/shadow.new
+    mv /etc/shadow.new /etc/shadow
+
+    cat > "$CREDS" <<EOF
+=================================================================
+ PwnPi (Rust + Buildroot) -- First-Boot Credentials
+=================================================================
+
+  SSH Login:      ssh root@172.16.0.1   (USB Ethernet)
+                  ssh root@172.24.0.1   (WiFi AP)
+  SSH Password:   ${ROOT_PW}
+
+  Web Console:    http://172.16.0.1:8000  (USB Ethernet)
+                  http://172.24.0.1:8000  (WiFi AP)
+  Web Username:   admin
+  Web Password:   ${ADMIN_PW}
+
+  WiFi Country:   ${WIFI_COUNTRY}
+  WiFi SSID:      ${SSID}
+  WiFi Password:  ${PSK}
+
+  Change these passwords after first login, then delete this file
+  and /boot/pwnpi-credentials.txt.
+=================================================================
+EOF
+    chmod 0600 "$CREDS"
+    ln -sfn "$CREDS" /data/root/INITIAL_CREDENTIALS.txt
+
+    if [ -b "$BOOT_DEV" ]; then
+        mkdir -p /boot
+        if mount -t vfat -o rw "$BOOT_DEV" /boot 2>/dev/null; then
+            umask 022
+            cat "$CREDS" > /boot/pwnpi-credentials.txt
+            sync
+            log "wrote $(ls -la /boot/pwnpi-credentials.txt 2>&1)"
+            umount /boot 2>/dev/null || true
+        else
+            log "WARNING: could not mount $BOOT_DEV rw to write pwnpi-credentials.txt"
+        fi
+    fi
+
+    date -u '+%Y-%m-%dT%H:%M:%SZ' > "$FLAG"
+    sync
+    led_normal
+    log "first-boot complete"
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop|restart) ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

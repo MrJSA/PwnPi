@@ -1,0 +1,26 @@
+#!/bin/sh
+# S30pwnpi -- Start the Rust pwnpi-daemon early in boot.
+set -u
+
+PIDFILE="/run/pwnpi-run.pid"
+
+start() {
+    printf "Starting PwnPi Rust daemon: "
+    start-stop-daemon -S -b -m -p "$PIDFILE" -x /usr/local/bin/pwnpi-run
+    echo "OK"
+}
+
+stop() {
+    printf "Stopping PwnPi Rust daemon: "
+    start-stop-daemon -K -p "$PIDFILE" 2>/dev/null || true
+    killall pwnpi-daemon 2>/dev/null || true
+    rm -f "$PIDFILE"
+    echo "OK"
+}
+
+case "${1:-}" in
+    start)   start ;;
+    stop)    stop ;;
+    restart) stop; sleep 1; start ;;
+    *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

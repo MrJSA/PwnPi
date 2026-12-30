@@ -1,5 +1,10 @@
 # PwnPi — Pure-Rust + Svelte 5 Buildroot Firmware for Raspberry Pi Zero W & Zero 2 W
 
+[![Latest Release](https://img.shields.io/github/v/release/MrJSA/PwnPi?label=Latest%20Release&color=22c55e)](https://github.com/MrJSA/PwnPi/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
+> **Download pre-built images (Pi Zero W & Pi Zero 2 W):** **[Go to Latest Release →](https://github.com/MrJSA/PwnPi/releases/latest)**
+
 ## About
 
 **PwnPi** is inspired by the original **P4wnP1 A.L.O.A.** concept and feature set, rebuilt from scratch in **Rust**, **Svelte 5**, and **Buildroot 2026.02.3** for **Raspberry Pi Zero / Zero W** and **Raspberry Pi Zero 2 W**.

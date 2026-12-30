@@ -120,16 +120,31 @@ jobs:
         with:
           tag_name: ${{ github.event.inputs.version || github.ref_name }}
           name: PwnPi ${{ github.event.inputs.version || github.ref_name }}
+          make_latest: true
           generate_release_notes: true
           body: |
             ## PwnPi ${{ github.event.inputs.version || github.ref_name }}
 
-            Pre-built minimal Buildroot 2026.02.3 + Rust + Svelte 5 firmware images:
-            - **`pwnpi-rpi0w-*.img.xz`** — Raspberry Pi Zero / Zero W (ARMv6 32-bit)
-            - **`pwnpi-rpi02w-*.img.xz`** — Raspberry Pi Zero 2 W (ARM64 64-bit)
+            Pure-Rust + Svelte 5 + Buildroot 2026.02.3 firmware for **Raspberry Pi Zero / Zero W** and **Raspberry Pi Zero 2 W**.
 
-            Flash directly with **Raspberry Pi Imager** (*Choose OS → Use custom*) or **balenaEtcher** (no need to decompress `.img.xz` first).
-            Verify integrity with `sha256sum -c SHA256SUMS`.
+            ### Downloads
+            - **`pwnpi-rpi0w-${{ github.event.inputs.version || github.ref_name }}.img.xz`** — Raspberry Pi Zero / Zero W (ARMv6 32-bit)
+            - **`pwnpi-rpi02w-${{ github.event.inputs.version || github.ref_name }}.img.xz`** — Raspberry Pi Zero 2 W (ARM64 64-bit)
+            - **`SHA256SUMS`** — SHA-256 checksums for both images
+
+            ### What's Included
+            - **USB OTG Composite Gadget (`Cable`):** RNDIS, CDC ECM, HID Keyboard, HID Mouse, USB Serial (ACM), and writable 64 MB–4 GB FAT32 Mass Storage / CD-ROM ISO with live 7-endpoint hardware budget meter.
+            - **HID & DuckyScript 1.0 / 2.0 / 3.0:** International UTF-8 keymaps, Windows/MacOS/Linux/ChromeOS tabs + 9 categories, drag-and-drop script moving & file upload, and HID Mouse & Jiggler.
+            - **Templates, Triggers & Action Sequences:** Reusable saved profiles with 1-click Deploy/Overwrite/Boot Default, event-driven triggers, and multi-step Action Sequences with custom millisecond delays.
+            - **Networking & Security:** WiFi AP/STA/Failover, Bluetooth NAP, Network & DHCP Leases table/editor, Live Log Viewer, `.tar.gz` Config Backup & Restore, optional HTTPS (self-signed TLS on `:8443`), ACT LED & GPIO watcher, and auto-expanding `/data` SD partition.
+
+            ### Quick Flash
+            Flash the `.img.xz` file directly with **Raspberry Pi Imager** (*Choose OS → Use custom*) or **balenaEtcher** (no need to extract first), then see [docs/QUICKSTART.md](https://github.com/MrJSA/PwnPi/blob/main/docs/QUICKSTART.md) to retrieve your generated first-boot credentials and connect.
+
+            Verify checksums:
+            ```bash
+            sha256sum -c SHA256SUMS --ignore-missing
+            ```
           files: |
             dist-artifacts/*.img.xz
             dist-artifacts/SHA256SUMS

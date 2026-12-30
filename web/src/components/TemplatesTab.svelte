@@ -111,6 +111,30 @@
     }
   }
 
+  async function overwriteProfile(name) {
+    if (!confirm(`Overwrite profile "${name}" with your current live USB, WiFi, Bluetooth, Network, and Trigger settings?`)) return;
+    busyName = name;
+    try {
+      await api('/api/v1/templates/snapshot', {
+        method: 'POST',
+        body: JSON.stringify({ name }),
+      });
+      if (name === bootProfile && name !== 'startup') {
+        await api(`/api/v1/templates/${encodeURIComponent(name)}/startup`, { method: 'POST' });
+      }
+      if (inspectedName === name) {
+        const data = await api(`/api/v1/templates/${encodeURIComponent(name)}`);
+        inspectedJson = JSON.stringify(data, null, 2);
+      }
+      onToast(`Overwrote profile "${name}" with current settings`);
+      await loadList();
+    } catch (err) {
+      onToast('Error: ' + err.message);
+    } finally {
+      busyName = '';
+    }
+  }
+
   async function removeProfile(name) {
     if (!confirm(`Delete profile "${name}"?`)) return;
     busyName = name;
@@ -173,6 +197,9 @@
           <div class="row" style="gap:.35rem">
             <button type="button" class="btn primary sm" disabled={busyName === name} onclick={() => deployProfile(name)}>
               {busyName === name ? '...' : 'Deploy'}
+            </button>
+            <button type="button" class="btn ghost sm" disabled={busyName === name} onclick={() => overwriteProfile(name)}>
+              Overwrite
             </button>
             {#if name !== bootProfile}
               <button type="button" class="btn ghost sm" disabled={busyName === name} onclick={() => setStartup(name)}>
